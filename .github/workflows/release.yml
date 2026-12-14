@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against the plugin's versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          want="${TAG#v}"
+          header=$(sed -n 's/^ \* Version: *//p' widershelf-woo.php)
+          constant=$(sed -n "s/^define( 'WIDERSHELF_WOO_VERSION', '\(.*\)' );$/\1/p" widershelf-woo.php)
+          stable=$(sed -n 's/^Stable tag: *//p' readme.txt)
+          for got in "$header" "$constant" "$stable"; do
+            if [ "$got" != "$want" ]; then
+              echo "tag $TAG does not match: header=$header constant=$constant stable=$stable" >&2
+              exit 1
+            fi
+          done
+
+      - name: Lint
+        run: find . -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Build the zip
+        run: git archive --format=zip --prefix=widershelf-woo/ -o widershelf-woo.zip HEAD
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" widershelf-woo.zip --title "$TAG" --generate-notes
